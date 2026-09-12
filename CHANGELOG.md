@@ -6,6 +6,14 @@ and [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **`--version` flag with build-time version injection.** The binary now
+  answers `--version` (and `-version`) with a single line
+  (`net4sats-wizard <version>`) and exits. The version is injected at
+  build time via `-ldflags "-X main.version=<version>"`; goreleaser passes
+  the git tag, a plain `go build` reports `dev`.
+
 ### Fixed
 
 - **Root shell-injection sinks closed.** All five deploy-command sinks

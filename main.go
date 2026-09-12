@@ -614,7 +614,40 @@ func allRadiosUp(statusJSON string) bool {
 	return true
 }
 
+// ─── Version ───────────────────────────────────────────────────
+//
+// version is injected at build time:
+//
+//	go build -ldflags "-X main.version=<version>" -o net4sats-wizard .
+//
+// goreleaser passes the git tag (see .goreleaser.yaml); a plain `go build`
+// yields "dev" so a hand-built binary identifies itself as such.
+
+var version = "dev"
+
+// versionString is the single grep-able line printed by --version:
+// "net4sats-wizard <version>".
+func versionString() string { return "net4sats-wizard " + version }
+
+// isVersionRequest reports whether any CLI argument asks for the version
+// banner. Exact match only — "--verbose" must not trigger it.
+func isVersionRequest(args []string) bool {
+	for _, a := range args {
+		if a == "--version" || a == "-version" {
+			return true
+		}
+	}
+	return false
+}
+
 func main() {
+	// --version prints the (ldflags-injected) version and exits before
+	// anything else — no socket, no server, safe in scripts and CI smoke.
+	if isVersionRequest(os.Args[1:]) {
+		fmt.Println(versionString())
+		return
+	}
+
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/scan", handleScan)
 	mux.HandleFunc("/api/wifi-scan", handleWifiScan)
