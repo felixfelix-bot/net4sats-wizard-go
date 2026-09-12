@@ -1,0 +1,52 @@
+# CI — test/vet/lint on every PR and on main.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: vet + test + version smoke
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: go vet
+        run: go vet ./...
+
+      - name: go test
+        run: go test -race ./...
+
+      # Smoke: prove the ldflags injection path end-to-end — build with an
+      # injected version, run the real binary, assert the exact banner.
+      - name: version-injection smoke (ldflags -X main.version)
+        run: |
+          go build -ldflags "-s -w -X main.version=ci-smoke" -o dist/smoke/net4sats-wizard .
+          out="$(./dist/smoke/net4sats-wizard --version)"
+          echo "--version -> $out"
+          [ "$out" = "net4sats-wizard ci-smoke" ]
+
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # 'stable' (not go-version-file): the golangci-lint binary needs a
+      # recent toolchain to run; the analysed language level still comes
+      # from go.mod.
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+
+      - uses: golangci/golangci-lint-action@v9
+        with:
+          version: latest

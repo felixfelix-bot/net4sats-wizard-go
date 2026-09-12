@@ -14,6 +14,10 @@ and [Semantic Versioning](https://semver.org/).
   build time via `-ldflags "-X main.version=<version>"`; goreleaser passes
   the git tag, a plain `go build` reports `dev`.
 
+- **CI on PRs and main.** GitHub Actions runs `go vet`, the full test
+  suite (`-race`), golangci-lint, and an ldflags version-injection smoke
+  that builds the binary and asserts its `--version` banner.
+
 ### Fixed
 
 - **Root shell-injection sinks closed.** All five deploy-command sinks
