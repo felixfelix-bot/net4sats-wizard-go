@@ -18,6 +18,11 @@ and [Semantic Versioning](https://semver.org/).
   suite (`-race`), golangci-lint, and an ldflags version-injection smoke
   that builds the binary and asserts its `--version` banner.
 
+- **goreleaser releases on tags.** Pushing a `v*` tag cross-builds
+  linux/windows/darwin (amd64 + arm64) with the version injected via
+  ldflags and publishes a GitHub release with a `SHA256SUMS` checksum
+  sheet.
+
 ### Fixed
 
 - **Root shell-injection sinks closed.** All five deploy-command sinks

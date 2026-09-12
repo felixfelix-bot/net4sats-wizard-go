@@ -1,0 +1,44 @@
+# Release — goreleaser cross-builds + SHA256SUMS on every v* tag.
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write # publish the GitHub release
+
+jobs:
+  release:
+    name: goreleaser (6 targets + SHA256SUMS)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # full history for the release changelog
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Cross-build & publish
+        uses: goreleaser/goreleaser-action@v7
+        with:
+          distribution: goreleaser
+          version: latest
+          args: release --clean
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # Surface the checksums in the run summary so "release artifact
+      # checksums present" is checkable from gh run view / the Actions UI.
+      - name: Summarize artifacts + SHA256SUMS
+        run: |
+          {
+            echo "### Release artifacts"
+            echo '```'
+            cat dist/SHA256SUMS
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          cat dist/SHA256SUMS

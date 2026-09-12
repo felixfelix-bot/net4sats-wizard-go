@@ -1,0 +1,49 @@
+# GoReleaser v2 config (validate with: goreleaser check).
+#
+# Cross-builds the wizard for the desktops operators actually run it on —
+# linux/windows/darwin on amd64+arm64 — and publishes a GitHub release
+# whose checksums land in a single SHA256SUMS file (same convention as the
+# manual release/ dir this automates).
+version: 2
+
+project_name: net4sats-wizard
+
+before:
+  hooks:
+    - go mod tidy
+
+builds:
+  - env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+      - windows
+      - darwin
+    goarch:
+      - amd64
+      - arm64
+    flags:
+      - -trimpath
+    ldflags:
+      # main.version backs the --version banner; the CI smoke job builds
+      # with an injected value and asserts the exact output line.
+      - -s -w -X main.version={{ .Version }}
+
+archives:
+  - name_template: >-
+      {{ .ProjectName }}_{{ .Version }}_{{ title .Os }}_{{ if eq .Arch "amd64" }}x86_64{{ else }}{{ .Arch }}{{ end }}
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+
+checksum:
+  name_template: SHA256SUMS
+  algorithm: sha256
+
+changelog:
+  sort: asc
+  filters:
+    exclude:
+      - "^docs:"
+      - "^test:"
+      - "^chore:"
