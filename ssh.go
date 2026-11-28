@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"embed"
-	"fmt"
 	"io/fs"
 	"net"
 	"os"
@@ -63,14 +62,15 @@ func keyboardInteractiveAuth(password string) ssh.AuthMethod {
 	})
 }
 
-// sshRun executes a command and returns combined output.
+// sshRun executes a command and returns combined output. Best-effort:
+// failures surface as empty/short output, which callers treat as "no result".
 func sshRun(client *ssh.Client, cmd string) string {
 	session, err := client.NewSession()
 	if err != nil {
 		return ""
 	}
-	defer session.Close()
-	output, err := session.CombinedOutput(cmd)
+	defer func() { _ = session.Close() }()
+	output, _ := session.CombinedOutput(cmd)
 	return string(output)
 }
 
@@ -80,9 +80,9 @@ func sshUploadPipe(client *ssh.Client, data []byte, extractCmd string) string {
 	if err != nil {
 		return ""
 	}
-	defer session.Close()
+	defer func() { _ = session.Close() }()
 	session.Stdin = bytes.NewReader(data)
-	output, err := session.CombinedOutput(extractCmd)
+	output, _ := session.CombinedOutput(extractCmd)
 	return string(output)
 }
 
@@ -92,7 +92,7 @@ func sshWriteFile(client *ssh.Client, remotePath string, content []byte) error {
 	if err != nil {
 		return err
 	}
-	defer session.Close()
+	defer func() { _ = session.Close() }()
 
 	stdin, err := session.StdinPipe()
 	if err != nil {
@@ -107,54 +107,11 @@ func sshWriteFile(client *ssh.Client, remotePath string, content []byte) error {
 	if err != nil {
 		return err
 	}
-	stdin.Close()
+	// Best-effort close: session.Wait() reports the transfer outcome;
+	// a failed close on an already-consumed stdin changes nothing.
+	_ = stdin.Close()
 
 	return session.Wait()
-}
-
-// sshDeployPortal writes the embedded portal files to the router.
-func sshDeployPortal(client *ssh.Client, fs embed.FS, rootDir string) error {
-	sshRun(client, "mkdir -p "+rootDir+"/assets "+rootDir+"/locales")
-
-	entries, err := fs.ReadDir("portal")
-	if err != nil {
-		return fmt.Errorf("read portal embed: %w", err)
-	}
-
-	for _, entry := range entries {
-		fullPath := "portal/" + entry.Name()
-		if entry.IsDir() {
-			subEntries, err := fs.ReadDir(fullPath)
-			if err != nil {
-				continue
-			}
-			sshRun(client, "mkdir -p "+path.Join(rootDir, entry.Name()))
-			for _, sub := range subEntries {
-				if sub.IsDir() {
-					continue
-				}
-				data, err := fs.ReadFile(fullPath + "/" + sub.Name())
-				if err != nil {
-					continue
-				}
-				remotePath := path.Join(rootDir, entry.Name(), sub.Name())
-				if err := sshWriteFile(client, remotePath, data); err != nil {
-					return fmt.Errorf("write %s: %w", remotePath, err)
-				}
-			}
-		} else {
-			data, err := fs.ReadFile(fullPath)
-			if err != nil {
-				continue
-			}
-			remotePath := path.Join(rootDir, entry.Name())
-			if err := sshWriteFile(client, remotePath, data); err != nil {
-				return fmt.Errorf("write %s: %w", remotePath, err)
-			}
-		}
-	}
-
-	return nil
 }
 
 // sshDeployFS recursively deploys an embedded FS to a remote directory.

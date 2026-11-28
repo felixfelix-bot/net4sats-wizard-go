@@ -143,10 +143,17 @@ func (j *Job) setStep(i int, status, detail string) {
 
 // ─── API handlers ─────────────────────────────────────────────
 
+// writeJSON encodes v as the JSON response body. Encode errors are
+// discarded by design: mid-response there is no recovery path (the client
+// may be gone), and handlers already set status/headers before encoding.
+func writeJSON(w http.ResponseWriter, v any) {
+	_ = json.NewEncoder(w).Encode(v)
+}
+
 func handleScan(w http.ResponseWriter, r *http.Request) {
 	routers := discoverRouters()
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]any{"routers": routers})
+	writeJSON(w, map[string]any{"routers": routers})
 }
 
 // wifiScanRequest is the JSON body for /api/wifi-scan.
@@ -315,7 +322,7 @@ func handleWifiScan(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 502, "cannot connect to router via SSH")
 		return
 	}
-	defer client.Close()
+	defer func() { _ = client.Close() }()
 
 	// A fresh-reset OpenWrt router ships with radios DISABLED in UCI —
 	// `iwinfo scan` would return nothing and the UI would show an empty
@@ -347,12 +354,12 @@ func handleWifiScan(w http.ResponseWriter, r *http.Request) {
 		ssids := parseIwinfoScan(scanOut)
 		w.Header().Set("Content-Type", "application/json")
 		if len(ssids) == 0 {
-			json.NewEncoder(w).Encode(map[string]any{
+			writeJSON(w, map[string]any{
 				"ssids": ssids,
 				"debug": truncate(scanOut, 200),
 			})
 		} else {
-			json.NewEncoder(w).Encode(map[string]any{"ssids": ssids})
+			writeJSON(w, map[string]any{"ssids": ssids})
 		}
 		return
 	}
@@ -404,12 +411,12 @@ func handleWifiScan(w http.ResponseWriter, r *http.Request) {
 			ssids := parseIwinfoScan(scanOut)
 			w.Header().Set("Content-Type", "application/json")
 			if len(ssids) == 0 {
-				json.NewEncoder(w).Encode(map[string]any{
+				writeJSON(w, map[string]any{
 					"ssids": ssids,
 					"debug": truncate(scanOut, 200),
 				})
 			} else {
-				json.NewEncoder(w).Encode(map[string]any{"ssids": ssids})
+				writeJSON(w, map[string]any{"ssids": ssids})
 			}
 			return
 		}
@@ -431,12 +438,12 @@ func handleWifiScan(w http.ResponseWriter, r *http.Request) {
 		ssids := parseIwScan(phyScanOut)
 		w.Header().Set("Content-Type", "application/json")
 		if len(ssids) == 0 {
-			json.NewEncoder(w).Encode(map[string]any{
+			writeJSON(w, map[string]any{
 				"ssids": ssids,
 				"debug": truncate(phyScanOut, 200),
 			})
 		} else {
-			json.NewEncoder(w).Encode(map[string]any{"ssids": ssids})
+			writeJSON(w, map[string]any{"ssids": ssids})
 		}
 		return
 	}
@@ -450,12 +457,12 @@ func handleWifiScan(w http.ResponseWriter, r *http.Request) {
 		ssids := parseIwinfoScan(scanOut)
 		w.Header().Set("Content-Type", "application/json")
 		if len(ssids) == 0 {
-			json.NewEncoder(w).Encode(map[string]any{
+			writeJSON(w, map[string]any{
 				"ssids": ssids,
 				"debug": truncate(scanOut, 200),
 			})
 		} else {
-			json.NewEncoder(w).Encode(map[string]any{"ssids": ssids})
+			writeJSON(w, map[string]any{"ssids": ssids})
 		}
 		return
 	}
@@ -467,12 +474,12 @@ func handleWifiScan(w http.ResponseWriter, r *http.Request) {
 		ssids := parseIwScan(scanOut)
 		w.Header().Set("Content-Type", "application/json")
 		if len(ssids) == 0 {
-			json.NewEncoder(w).Encode(map[string]any{
+			writeJSON(w, map[string]any{
 				"ssids": ssids,
 				"debug": truncate(scanOut, 200),
 			})
 		} else {
-			json.NewEncoder(w).Encode(map[string]any{"ssids": ssids})
+			writeJSON(w, map[string]any{"ssids": ssids})
 		}
 		return
 	}
@@ -485,14 +492,14 @@ func handleWifiScan(w http.ResponseWriter, r *http.Request) {
 	// This catches format mismatches (new iwinfo output) and error text that
 	// slipped past the checks above.
 	if strings.TrimSpace(scanOut) != "" {
-		json.NewEncoder(w).Encode(map[string]any{
+		writeJSON(w, map[string]any{
 			"ssids": []string{},
 			"debug": truncate(scanOut, 200),
 		})
 		return
 	}
 	w.WriteHeader(500)
-	json.NewEncoder(w).Encode(map[string]any{
+	writeJSON(w, map[string]any{
 		"error": "WiFi scan failed — no wireless interfaces found or iwinfo/iw not available. The router may have been left in a partially-configured state by a previous deployment. Try factory resetting the router.",
 		"debug": truncate(debugLog.String(), 500),
 	})
@@ -537,7 +544,7 @@ func handleDeploy(w http.ResponseWriter, r *http.Request) {
 	go runDeployment(job, req)
 
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]string{"job_id": jobID})
+	writeJSON(w, map[string]string{"job_id": jobID})
 }
 
 func handleStatus(w http.ResponseWriter, r *http.Request) {
@@ -562,18 +569,18 @@ func handleStatus(w http.ResponseWriter, r *http.Request) {
 	job.mu.Unlock()
 
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(snapshot)
+	writeJSON(w, snapshot)
 }
 
 func handleIndex(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Write(indexHTML)
+	_, _ = w.Write(indexHTML)
 }
 
 func writeError(w http.ResponseWriter, code int, msg string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(code)
-	json.NewEncoder(w).Encode(map[string]string{"error": msg})
+	writeJSON(w, map[string]string{"error": msg})
 }
 
 // enableWifiAndWait enables all UCI wifi-devices, starts wifi, and polls

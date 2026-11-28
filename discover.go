@@ -132,7 +132,7 @@ func tcpProbe(ip string, port int, timeout time.Duration) bool {
 		if err != nil {
 			return false
 		}
-		conn.Close()
+		_ = conn.Close() // probe only: close result is irrelevant
 		return true
 	}
 	// IPv4 addresses
@@ -141,7 +141,7 @@ func tcpProbe(ip string, port int, timeout time.Duration) bool {
 	if err != nil {
 		return false
 	}
-	conn.Close()
+	_ = conn.Close() // probe only: close result is irrelevant
 	return true
 }
 
@@ -151,7 +151,7 @@ func sshIdentify(ip, password string) (firmware, vendor, model string) {
 	if client == nil {
 		return
 	}
-	defer client.Close()
+	defer func() { _ = client.Close() }()
 
 	out := sshRun(client, "cat /etc/openwrt_release 2>/dev/null")
 	if strings.Contains(out, "OpenWrt") || strings.Contains(out, "openwrt") {
