@@ -146,13 +146,13 @@ func TestStaSetupScript(t *testing.T) {
 	s := staSetupScript("Net4Sats-Field", "correct horse")
 	for _, want := range []string{
 		// Snapshot for rollback BEFORE any change.
-		"cp /etc/config/wireless /tmp/wireless.pre-net4sats",
+		"cp /etc/config/wireless /tmp/wireless.pre-tollgate",
 		// Dual-STA guard: existing STAs on the target radio are disabled…
 		"uci -q set wireless.$s.disabled='1'",
 		// …not deleted…
 		"rm /etc/config/wireless",
 		// …and the new uplink is explicitly enabled (idempotent re-run).
-		"wireless.net4sats_uplink.disabled='0'",
+		"wireless.tollgate_uplink.disabled='0'",
 		// Single commit pair before the marker.
 		"uci commit wireless",
 		"uci commit network",
@@ -161,8 +161,8 @@ func TestStaSetupScript(t *testing.T) {
 		// Operator-supplied credentials land in the right sections —
 		// base64-carried and decoded in-shell (injection-safe; payload
 		// proofs in security_hardening_test.go).
-		`uci set wireless.net4sats_uplink.ssid="$sta_ssid"`,
-		`uci set wireless.net4sats_uplink.key="$sta_key"`,
+		`uci set wireless.tollgate_uplink.ssid="$sta_ssid"`,
+		`uci set wireless.tollgate_uplink.key="$sta_key"`,
 	} {
 		if want == "rm /etc/config/wireless" {
 			if strings.Contains(s, want) {

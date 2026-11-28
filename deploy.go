@@ -195,9 +195,9 @@ func deploySteps() []Step {
 		{Name: "password", Desc: "Setting root password...", Status: "pending"},
 		{Name: "upstream", Desc: "Configuring upstream connection...", Status: "pending"},
 		{Name: "install", Desc: "Installing net4sats package + patching backend...", Status: "pending"},
-		{Name: "brand", Desc: "Branding captive portal as net4sats...", Status: "pending"},
-		{Name: "portal", Desc: "Deploying net4sats captive portal...", Status: "pending"},
-		{Name: "admin", Desc: "Installing net4sats admin panel...", Status: "pending"},
+		{Name: "brand", Desc: "Branding captive portal as TollGate...", Status: "pending"},
+		{Name: "portal", Desc: "Deploying TollGate captive portal...", Status: "pending"},
+		{Name: "admin", Desc: "Installing TollGate admin panel...", Status: "pending"},
 		{Name: "lnurl", Desc: "Configuring Lightning address...", Status: "pending"},
 		{Name: "services", Desc: "Restarting services...", Status: "pending"},
 		{Name: "health", Desc: "Running health check...", Status: "pending"},
@@ -470,9 +470,9 @@ func runDeployment(job *Job, req deployRequest) {
 	// fixes built in — no binary replacement needed.
 	time.Sleep(500 * time.Millisecond)
 
-	// Step 5: Brand as net4sats — hostname, SSID, DNS, nodogsplash config
+	// Step 5: Brand as tollgate — hostname, SSID, DNS, nodogsplash config
 	job.setStep(5, "running", "")
-	// Generate unique suffix (e.g. net4sats-a7f2) so multiple routers don't clash
+	// Generate unique suffix (e.g. tollgate-A7F2) so multiple routers don't clash
 	const ssidChars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
 	suffix := make([]byte, 4)
 	randBytes := make([]byte, 4)
@@ -485,7 +485,7 @@ func runDeployment(job *Job, req deployRequest) {
 	for i := range suffix {
 		suffix[i] = ssidChars[int(randBytes[i])%len(ssidChars)]
 	}
-	nodeName := "net4sats-" + string(suffix)
+	nodeName := "tollgate-" + string(suffix)
 	job.addLog("Branding as " + nodeName + "...")
 
 	// Get router LAN IP first (needed for DNS entries)
@@ -496,9 +496,12 @@ func runDeployment(job *Job, req deployRequest) {
 	}
 	job.addLog("Router LAN IP: " + routerIP)
 
-	// Deduplicate /etc/hosts entries, then write fresh ones
+	// Deduplicate /etc/hosts entries, then write fresh ones.
+	// The sed also removes stale net4sats-domain .lan/.local entries
+	// written by pre-rename wizard deploys (legacy cleanup only —
+	// nothing re-adds them).
 	hostsCmd := "sed -i '/tollgate\\.lan/d; /net4sats\\.lan/d; /tollgate\\.local/d; /net4sats\\.local/d' /etc/hosts && " +
-		"echo '" + routerIP + " tollgate.lan net4sats.lan tollgate.local net4sats.local' >> /etc/hosts"
+		"echo '" + routerIP + " tollgate.lan tollgate.local' >> /etc/hosts"
 
 	// Try to install mdnsd for .local mDNS support (non-fatal if unavailable)
 	mdnsCmd := "opkg update >/dev/null 2>&1 && opkg install mdnsd >/dev/null 2>&1 && /etc/init.d/mdnsd enable 2>/dev/null; /etc/init.d/mdnsd start 2>/dev/null; echo ok"
@@ -516,7 +519,8 @@ func runDeployment(job *Job, req deployRequest) {
 		"uci -q set dhcp.@dnsmasq[0].local='/lan/'",
 		// dnsmasq address records (belt-and-suspenders with /etc/hosts)
 		"uci -q del_list dhcp.@dnsmasq[0].address='/tollgate.lan/" + routerIP + "' 2>/dev/null; uci -q add_list dhcp.@dnsmasq[0].address='/tollgate.lan/" + routerIP + "'",
-		"uci -q del_list dhcp.@dnsmasq[0].address='/net4sats.lan/" + routerIP + "' 2>/dev/null; uci -q add_list dhcp.@dnsmasq[0].address='/net4sats.lan/" + routerIP + "'",
+		// Legacy cleanup: drop the pre-rename net4sats DNS record if present.
+		"uci -q del_list dhcp.@dnsmasq[0].address='/net4sats.lan/" + routerIP + "' 2>/dev/null; true",
 		// DHCP: push router as DNS server to all DHCP clients (option 6)
 		// This is what makes .lan domains resolve on connected devices
 		"uci -q del_list dhcp.lan.dhcp_option='6," + routerIP + "' 2>/dev/null; uci -q add_list dhcp.lan.dhcp_option='6," + routerIP + "'",
@@ -527,9 +531,9 @@ func runDeployment(job *Job, req deployRequest) {
 		"uci -q set network.lan.domain='lan'",
 		// NoDogSplash config
 		"uci -q set nodogsplash.@nodogsplash[0].gatewayname='" + nodeName + "'",
-		// Rebrand gateway domain from upstream 'TollGate.lan' to net4sats.lan
-		// so the captive portal serves on net4sats.lan (DNS already resolves both).
-		"uci -q set nodogsplash.@nodogsplash[0].gatewaydomainname='net4sats.lan'",
+		// Pin the NDS gateway domain to tollgate.lan (matches the DNS
+		// records above; upstream default is the mixed-case TollGate.lan).
+		"uci -q set nodogsplash.@nodogsplash[0].gatewaydomainname='tollgate.lan'",
 		"uci -q set nodogsplash.@nodogsplash[0].enabled='1'",
 		"uci -q set nodogsplash.@nodogsplash[0].clientid='mac'",
 		"uci -q del_list nodogsplash.@nodogsplash[0].users_to_router='allow tcp port 2121' 2>/dev/null; uci -q add_list nodogsplash.@nodogsplash[0].users_to_router='allow tcp port 2121'",
@@ -563,7 +567,7 @@ func runDeployment(job *Job, req deployRequest) {
 		job.addLog("mDNS (.local) support: not available (opkg may not have mdnsd)")
 	}
 	if strings.Contains(brandOut, "branded") {
-		job.addLog("Branded: hostname=" + nodeName + ", SSID=" + nodeName + ", DNS=tollgate.lan+net4sats.lan")
+		job.addLog("Branded: hostname=" + nodeName + ", SSID=" + nodeName + ", DNS=tollgate.lan")
 		job.setStep(5, "done", "hostname+SSID+DNS+nodogsplash")
 	} else {
 		job.addLog("Branding attempted: " + truncate(brandOut, 60))
@@ -586,7 +590,7 @@ func runDeployment(job *Job, req deployRequest) {
 	// suite passed only after the fixed bundle was manually copied into
 	// this docroot:
 	// https://github.com/net4sats/configurationwizzard/pull/30#issuecomment-5438262589
-	portalDeployDir := "/etc/tollgate/net4sats-captive-portal-site"
+	portalDeployDir := "/etc/tollgate/tollgate-captive-portal-site"
 	portalErr2 := sshDeployFS(client, portalFS, "portal", portalDeployDir)
 	if portalErr2 != nil {
 		job.addLog("Portal upload error (uhttpd 2051): " + truncate(portalErr2.Error(), 80))
@@ -595,7 +599,7 @@ func runDeployment(job *Job, req deployRequest) {
 	}
 
 	// 6a2: mirror the same bundle to /www so both docroots stay in sync.
-	// Other net4sats tooling still treats /www as the portal docroot
+	// Other tooling still treats /www as the portal docroot
 	// (configurationwizzard's documented `scp dist/* root@router:/www/`
 	// flow; legacy port-80 NDS splash setups reading /www/splash.html), so
 	// keeping the two trees identical prevents bundle-skew between them.
@@ -616,7 +620,7 @@ func runDeployment(job *Job, req deployRequest) {
 	redirectHTML := "<!DOCTYPE html><html><head>" +
 		"<meta http-equiv=\"refresh\" content=\"0; url=http://" + routerIP + ":2051/splash.html\">" +
 		"<script>location.replace(\"http://" + routerIP + ":2051/splash.html\");</script>" +
-		"<title>net4sats Portal</title></head><body>Redirecting...</body></html>"
+		"<title>TollGate Portal</title></head><body>Redirecting...</body></html>"
 	sshWriteFile(client, "/etc/nodogsplash/htdocs/splash.html", []byte(redirectHTML))
 	sshRun(client, "cp /etc/nodogsplash/htdocs/splash.html /etc/nodogsplash/htdocs/index.html")
 	job.addLog("NDS htdocs: redirect stub installed (port 2050 → 2051)")
@@ -628,7 +632,7 @@ func runDeployment(job *Job, req deployRequest) {
 	preauthHTML := "<!DOCTYPE html><html><head>" +
 		"<meta http-equiv=\"refresh\" content=\"0; url=http://$gatewayaddress:2051/splash.html?clientip=$clientip&clientmac=$clientmac\">" +
 		"<script>location.replace(\"http://$gatewayaddress:2051/splash.html?clientip=$clientip&clientmac=$clientmac\");</script>" +
-		"<title>net4sats Portal</title></head><body>Redirecting...</body></html>"
+		"<title>TollGate Portal</title></head><body>Redirecting...</body></html>"
 	preauthScript := "#!/bin/sh\n" +
 		"# NDS preauth: redirect intercepted clients to uhttpd-served portal\n" +
 		"# NDS provides $clientip, $clientmac, $gatewayaddress as env vars\n" +
@@ -668,10 +672,10 @@ func runDeployment(job *Job, req deployRequest) {
 
 	// Step 7: Deploy admin panel + rpcd plugin + uhttpd config (matches playwright deploy-configwizzard.sh)
 	job.setStep(7, "running", "")
-	job.addLog("Deploying net4sats admin panel + rpcd plugin...")
+	job.addLog("Deploying TollGate admin panel + rpcd plugin...")
 
-	// 7a: Admin panel to /www/net4sats/
-	adminErr := sshDeployFS(client, adminFS, "admin", "/www/net4sats")
+	// 7a: Admin panel to /www/tollgate/
+	adminErr := sshDeployFS(client, adminFS, "admin", "/www/tollgate")
 	if adminErr != nil {
 		job.addLog("Admin upload error: " + truncate(adminErr.Error(), 60))
 	}
@@ -686,19 +690,19 @@ func runDeployment(job *Job, req deployRequest) {
 	// 7b2: Patch admin JS — replace broken dhcp/ipv4leases with tollgate/clients
 	// dnsmasq 2.90 on OpenWrt 24.10 doesn't provide ubus dhcp.ipv4leases method.
 	// Our rpcd plugin's clients method parses /tmp/dhcp.leases directly.
-	sshRun(client, "for f in /www/net4sats/assets/index-*.js; do "+
+	sshRun(client, "for f in /www/tollgate/assets/index-*.js; do "+
 		"sed -i 's/`dhcp`,`ipv4leases`/`tollgate`,`clients`/g' \"$f\"; done")
 	job.addLog("Admin JS patched: dhcp ipv4leases → tollgate clients")
 
 	// 7b3: Deploy balance page to admin panel
 	// balance.html and its JS/CSS assets are in the admin embed FS (merged
 	// during configurationwizzard build via scripts/build-app.mjs).
-	// sshDeployFS in step 7a already copies all admin/ files to /www/net4sats/,
+	// sshDeployFS in step 7a already copies all admin/ files to /www/tollgate/,
 	// so balance.html is already in place. This step is a no-op safety net
 	// that verifies the file landed correctly.
-	balanceCheck := sshRun(client, "test -f /www/net4sats/balance.html && echo ok || echo missing")
+	balanceCheck := sshRun(client, "test -f /www/tollgate/balance.html && echo ok || echo missing")
 	if strings.TrimSpace(balanceCheck) == "ok" {
-		job.addLog("Balance page present at /www/net4sats/balance.html")
+		job.addLog("Balance page present at /www/tollgate/balance.html")
 	} else {
 		// Fallback: try to copy from portal FS if it exists there (older builds)
 		balanceHTML := readFromEmbedFS(portalFS, "portal/balance.html")
@@ -709,17 +713,17 @@ func runDeployment(job *Job, req deployRequest) {
 			fixed := strings.ReplaceAll(string(balanceHTML), "/assets/", "./assets/")
 			fixed = strings.ReplaceAll(fixed, "/favicon.ico", "./favicon.ico")
 			fixed = strings.ReplaceAll(fixed, "/manifest.json", "./manifest.json")
-			sshWriteFile(client, "/www/net4sats/balance.html", []byte(fixed))
+			sshWriteFile(client, "/www/tollgate/balance.html", []byte(fixed))
 			job.addLog("Balance page deployed to admin panel (fallback)")
 		} else {
 			job.addLog("WARNING: balance.html not found in any embed FS")
 		}
 	}
 
-	// 7c: uhttpd config — add net4sats (:8090) and luci (:8080) instances via UCI
+	// 7c: uhttpd config — add tollgate (:8090) and luci (:8080) instances via UCI
 	// Must go into /etc/config/uhttpd (the only file uhttpd init reads)
 	uhttpdOut := sshRun(client, strings.Join([]string{
-		// Main uhttpd on port 80 → redirect to net4sats admin (:8090)
+		// Main uhttpd on port 80 → redirect to tollgate admin (:8090)
 		"uci -q del_list uhttpd.main.listen_http='0.0.0.0:8080' 2>/dev/null; true",
 		"uci -q del_list uhttpd.main.listen_http='[::]:8080' 2>/dev/null; true",
 		"uci -q del_list uhttpd.main.listen_http='0.0.0.0:8090' 2>/dev/null; true",
@@ -728,21 +732,25 @@ func runDeployment(job *Job, req deployRequest) {
 		"uci add_list uhttpd.main.listen_http='0.0.0.0:80'",
 		"uci -q del_list uhttpd.main.listen_http='[::]:80' 2>/dev/null; true",
 		"uci add_list uhttpd.main.listen_http='[::]:80'",
-		"uci set uhttpd.main.home='/www/net4sats-redirect'",
-		"mkdir -p /www/net4sats-redirect",
-		"echo '<!DOCTYPE html><html><head><meta http-equiv=\"refresh\" content=\"0; url=http://tollgate.lan:2051/splash.html\"><script>location.replace(\"http://tollgate.lan:2051/splash.html\")</script></head><body>Redirecting to net4sats portal...</body></html>' > /www/net4sats-redirect/index.html",
-		// net4sats admin instance on :8090
-		"uci set uhttpd.net4sats=uhttpd",
-		"uci -q del_list uhttpd.net4sats.listen_http='0.0.0.0:8090' 2>/dev/null; true",
-		"uci add_list uhttpd.net4sats.listen_http='0.0.0.0:8090'",
-		"uci -q del_list uhttpd.net4sats.listen_http='[::]:8090' 2>/dev/null; true",
-		"uci add_list uhttpd.net4sats.listen_http='[::]:8090'",
-		"uci set uhttpd.net4sats.home='/www/net4sats'",
-		"uci set uhttpd.net4sats.ubus_prefix='/ubus'",
-		"uci set uhttpd.net4sats.script_timeout='60'",
-		"uci set uhttpd.net4sats.network_timeout='30'",
-		"uci set uhttpd.net4sats.max_requests='3'",
-		"uci set uhttpd.net4sats.tcp_keepalive='1'",
+		"uci set uhttpd.main.home='/www/tollgate-redirect'",
+		"mkdir -p /www/tollgate-redirect",
+		"echo '<!DOCTYPE html><html><head><meta http-equiv=\"refresh\" content=\"0; url=http://tollgate.lan:2051/splash.html\"><script>location.replace(\"http://tollgate.lan:2051/splash.html\")</script></head><body>Redirecting to TollGate portal...</body></html>' > /www/tollgate-redirect/index.html",
+		// Legacy cleanup: delete the pre-rename admin uhttpd instance
+		// (section 'net4sats') — if left in place it would fight
+		// uhttpd.tollgate for :8090.
+		"uci -q delete uhttpd.net4sats 2>/dev/null; true",
+		// tollgate admin instance on :8090
+		"uci set uhttpd.tollgate=uhttpd",
+		"uci -q del_list uhttpd.tollgate.listen_http='0.0.0.0:8090' 2>/dev/null; true",
+		"uci add_list uhttpd.tollgate.listen_http='0.0.0.0:8090'",
+		"uci -q del_list uhttpd.tollgate.listen_http='[::]:8090' 2>/dev/null; true",
+		"uci add_list uhttpd.tollgate.listen_http='[::]:8090'",
+		"uci set uhttpd.tollgate.home='/www/tollgate'",
+		"uci set uhttpd.tollgate.ubus_prefix='/ubus'",
+		"uci set uhttpd.tollgate.script_timeout='60'",
+		"uci set uhttpd.tollgate.network_timeout='30'",
+		"uci set uhttpd.tollgate.max_requests='3'",
+		"uci set uhttpd.tollgate.tcp_keepalive='1'",
 		// luci instance on :8080
 		"uci set uhttpd.luci=uhttpd",
 		"uci -q del_list uhttpd.luci.listen_http='0.0.0.0:8080' 2>/dev/null; true",
@@ -894,7 +902,7 @@ func runDeployment(job *Job, req deployRequest) {
 	job.mu.Lock()
 	job.Status = "done"
 	job.mu.Unlock()
-	job.addLog("net4sats deployment complete!")
+	job.addLog("tollgate deployment complete!")
 }
 
 // jobFail marks step as failed and the whole job as failed. (Steps that
@@ -909,12 +917,13 @@ func jobFail(job *Job, step int, stepDetail, jobErr string) {
 }
 
 // staSetupScript returns the shell script that configures the
-// net4sats_uplink STA iface on the target radio (radio0 if present, else
+// tollgate_uplink STA iface on the target radio (radio0 if present, else
 // the first wifi-device found).
 //
 // CRITICAL (dual-STA guard): a radio can host only ONE STA interface — a
 // second one kills the router's wireless entirely. Any existing STA iface
-// on the target radio (including a previous net4sats_uplink on re-run) is
+// on the target radio (including a previous tollgate_uplink — or a
+// pre-rename net4sats_uplink — on re-run) is
 // DISABLED — not deleted — before the new uplink is added. Disabling keeps
 // the old section recoverable by the operator.
 //
@@ -931,18 +940,18 @@ sta_key=$(echo ` + shellB64(wifiKey) + ` | base64 -d)
 target=radio0
 uci -q get wireless.radio0 >/dev/null 2>&1 || target=$(uci -q show wireless 2>/dev/null | sed -n "s/^wireless\.\([^.]*\)=wifi-device$/\1/p" | head -n1)
 if [ -z "$target" ]; then echo 'NO_RADIO'; exit 0; fi
-cp /etc/config/wireless /tmp/wireless.pre-net4sats &&
+cp /etc/config/wireless /tmp/wireless.pre-tollgate &&
 for s in $(uci -q show wireless 2>/dev/null | sed -n "s/^wireless\.\([^.]*\)\.device='$target'$/\1/p"); do
 	if [ "$(uci -q get wireless.$s.mode 2>/dev/null)" = 'sta' ]; then uci -q set wireless.$s.disabled='1'; fi
 done &&
-uci set wireless.net4sats_uplink=wifi-iface &&
-uci set wireless.net4sats_uplink.network='wwan' &&
-uci set wireless.net4sats_uplink.device="$target" &&
-uci set wireless.net4sats_uplink.mode='sta' &&
-uci set wireless.net4sats_uplink.ssid="$sta_ssid" &&
-uci set wireless.net4sats_uplink.encryption='psk2' &&
-uci set wireless.net4sats_uplink.key="$sta_key" &&
-uci set wireless.net4sats_uplink.disabled='0' &&
+uci set wireless.tollgate_uplink=wifi-iface &&
+uci set wireless.tollgate_uplink.network='wwan' &&
+uci set wireless.tollgate_uplink.device="$target" &&
+uci set wireless.tollgate_uplink.mode='sta' &&
+uci set wireless.tollgate_uplink.ssid="$sta_ssid" &&
+uci set wireless.tollgate_uplink.encryption='psk2' &&
+uci set wireless.tollgate_uplink.key="$sta_key" &&
+uci set wireless.tollgate_uplink.disabled='0' &&
 uci set network.wwan=interface &&
 uci set network.wwan.proto='dhcp' &&
 uci commit wireless &&
@@ -954,7 +963,7 @@ echo "STA_CFG_OK target=$target"`
 // STA changes and reloads wifi, returning the router to its pre-deploy
 // wireless state. Safe to call when no snapshot exists (no-op).
 func rollbackWireless(client *ssh.Client) {
-	sshRun(client, "[ -f /tmp/wireless.pre-net4sats ] && cp /tmp/wireless.pre-net4sats /etc/config/wireless && uci commit wireless && (wifi reload 2>/dev/null || wifi 2>/dev/null); true")
+	sshRun(client, "[ -f /tmp/wireless.pre-tollgate ] && cp /tmp/wireless.pre-tollgate /etc/config/wireless && uci commit wireless && (wifi reload 2>/dev/null || wifi 2>/dev/null); true")
 }
 
 // reconnectSSH retries sshConnect (radios may be restarting after a wifi
@@ -988,7 +997,7 @@ func ifaceUp(statusJSON string) bool {
 	return up
 }
 
-// configureSTA wires up the net4sats_uplink WiFi STA (deploy step 3).
+// configureSTA wires up the tollgate_uplink WiFi STA (deploy step 3).
 // Returns false after marking the job failed; any failure AFTER the
 // wireless snapshot restores the snapshot and reloads wifi (rollback).
 //

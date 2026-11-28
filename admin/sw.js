@@ -1,7 +1,7 @@
-const CACHE_NAME = 'net4sats-mtblqbop';
+const CACHE_NAME = 'tollgate-v1';
 const SHELL_ASSETS = [
-  '/net4sats/',
-  '/net4sats/index.html',
+  '/tollgate/',
+  '/tollgate/index.html',
 ];
 
 self.addEventListener('install', (event) => {
